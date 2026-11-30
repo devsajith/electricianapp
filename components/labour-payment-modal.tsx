@@ -6,7 +6,6 @@ import {
   IndianRupee,
   Calendar as CalendarIcon,
   CreditCard,
-  Building2,
   FileText,
   Loader2,
   AlertCircle,
@@ -20,7 +19,7 @@ interface LabourPaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
   worker: Labour;
-  projects: ProjectRecord[];
+  projects?: ProjectRecord[];
   onSavePayment: (paymentData: {
     amount: number;
     balanceAmount?: number;
@@ -46,7 +45,6 @@ export function LabourPaymentModal({
   const [amount, setAmount] = useState<string>("");
   const [balanceAmount, setBalanceAmount] = useState<string>("");
   const [date, setDate] = useState<string>(todayStr);
-  const [projectId, setProjectId] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<string>("Cash");
   const [notes, setNotes] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
@@ -72,19 +70,13 @@ export function LabourPaymentModal({
     setIsSaving(true);
 
     try {
-      const selectedProj = projects.find((p) => p.id === projectId);
-      const projectName = selectedProj
-        ? `${selectedProj.name}${selectedProj.place ? ` (${selectedProj.place})` : ""}`
-        : "Direct Wage";
-
       const numBalance = balanceAmount ? Number(balanceAmount) : 0;
 
       await onSavePayment({
         amount: numAmount,
         balanceAmount: numBalance > 0 ? numBalance : 0,
         date,
-        projectId: projectId || undefined,
-        projectName,
+        projectName: "Direct Wage",
         paymentMethod,
         notes: notes.trim() || undefined,
       });
@@ -231,26 +223,6 @@ export function LabourPaymentModal({
                 <option value="Cheque">Cheque</option>
               </select>
             </div>
-          </div>
-
-          {/* Linked Project (Optional) */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-blue-400" />
-              <span>Charge to Project (Optional)</span>
-            </label>
-            <select
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#121317] border border-[#2d303a] rounded-xl text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-            >
-              <option value="">General / Direct Wage (No Project)</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} {p.place ? `(${p.place})` : ""}
-                </option>
-              ))}
-            </select>
           </div>
 
           {/* Notes / Description */}

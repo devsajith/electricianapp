@@ -14,8 +14,9 @@ import {
   AlertCircle,
   Sun,
   Sunset,
+  Info,
 } from "lucide-react";
-import { Labour } from "@/lib/types/labour";
+import { Labour, LabourEntry } from "@/lib/types/labour";
 import { ProjectRecord } from "@/app/dashboard/projects/actions";
 import { Button } from "@/components/ui/button";
 
@@ -27,7 +28,10 @@ interface MarkAttendanceModalProps {
   worker: Labour;
   projects: ProjectRecord[];
   initialDate?: string;
+  entries?: LabourEntry[];
+  entryToEdit?: LabourEntry | null;
   onSaveAttendance: (attendanceData: {
+    entryIdToUpdate?: string;
     type: AttendanceOption;
     date: string;
     projectId: string;
@@ -47,6 +51,8 @@ export function MarkAttendanceModal({
   worker,
   projects,
   initialDate,
+  entries,
+  entryToEdit,
   onSaveAttendance,
 }: MarkAttendanceModalProps) {
   const todayStr = useMemo(() => {
@@ -60,13 +66,14 @@ export function MarkAttendanceModal({
   const [attendanceType, setAttendanceType] = useState<AttendanceOption>("full_day");
   const [date, setDate] = useState<string>(initialDate || todayStr);
   const [projectId, setProjectId] = useState<string>("");
+  const [customSiteName, setCustomSiteName] = useState<string>("");
   const [otHours, setOtHours] = useState<string>("2");
   const [includeFullShift, setIncludeFullShift] = useState<boolean>(true);
   const [amount, setAmount] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Sync date when initialDate changes
+  // Sync date when initialDate or modal opens
   useEffect(() => {
     if (initialDate) {
       setDate(initialDate);
@@ -75,12 +82,118 @@ export function MarkAttendanceModal({
     }
   }, [initialDate, todayStr, isOpen]);
 
-  // Sync default project
+  // Entries already logged today (excluding pure payments)
+  const existingDayEntries = useMemo(() => {
+    if (!date || !entries) return [];
+    return entries.filter(
+      (e) => e.date?.split("T")[0] === date && e.attendance_status !== "payment_only"
+    );
+  }, [date, entries]);
+
+  // When date changes (or modal opens), automatically configure inputs
   useEffect(() => {
-    if (projects && projects.length > 0 && !projectId) {
-      setProjectId(projects[0].id || "");
+    if (!isOpen || !date) return;
+
+    if (entryToEdit) {
+      // 1. Edit Mode: pre-fill the specific entry
+      const existing = entryToEdit;
+      const rawStatus = existing.attendance_status;
+      if (
+        rawStatus === "absent" ||
+        rawStatus === "half_day" ||
+        rawStatus === "overtime" ||
+        rawStatus === "full_day"
+      ) {
+        setAttendanceType(rawStatus);
+      } else {
+        const tachNum = Number(existing.tach);
+        const otNum = Number(existing.ot) || 0;
+        if (otNum > 0) setAttendanceType("overtime");
+        else if (tachNum === 0.5) setAttendanceType("half_day");
+        else if (tachNum === 0) setAttendanceType("absent");
+        else setAttendanceType("full_day");
+      }
+
+      // Check project matching
+      const pName = (existing.project_name || "").trim();
+      const registeredProj = projects.find(
+        (p) =>
+          p.id === existing.project_id &&
+          (p.name.trim() === pName ||
+            `${p.name.trim()}${p.place ? ` (${p.place.trim()})` : ""}` === pName)
+      );
+
+      if (pName === "General Work" || pName === "No Specific Site" || pName === "General Electrical Work") {
+        setProjectId("non_client_none");
+        setCustomSiteName("");
+      } else if (pName.includes("Workshop") || pName.includes("Shop")) {
+        setProjectId("non_client_workshop");
+        setCustomSiteName("");
+      } else if (pName.includes("Maintenance")) {
+        setProjectId("non_client_maintenance");
+        setCustomSiteName("");
+      } else if (pName === "Other External Site") {
+        setProjectId("non_client_custom");
+        setCustomSiteName("");
+      } else if (registeredProj) {
+        setProjectId(registeredProj.id);
+        setCustomSiteName("");
+      } else if (
+        pName &&
+        pName !== "General Electrical Work" &&
+        pName !== "Site" &&
+        pName !== "Direct Wage" &&
+        pName !== "Direct Wage Payout"
+      ) {
+        // It's a custom external site name
+        setProjectId("non_client_custom");
+        setCustomSiteName(pName);
+      } else if (
+        existing.project_id &&
+        projects.some((p) => p.id === existing.project_id)
+      ) {
+        setProjectId(existing.project_id);
+        setCustomSiteName("");
+      } else if (projects.length > 0) {
+        setProjectId(projects[0].id);
+        setCustomSiteName("");
+      }
+
+      if (Number(existing.ot) > 0) {
+        setOtHours(String(existing.ot));
+      }
+      setIncludeFullShift(existing.tach === "1" || Number(existing.tach) >= 1);
+      const paid = Number(existing.amount_paid ?? existing.amount) || 0;
+      setAmount(paid > 0 ? String(paid) : "");
+    } else {
+      // 2. Add New Record Mode
+      // If the day already has an attendance record (e.g. Full Day at Site X),
+      // default this new record to Overtime at a second site!
+      const hasFullDayAlready = existingDayEntries.some(
+        (e) => e.tach === "1" || Number(e.tach) >= 1
+      );
+
+      if (hasFullDayAlready) {
+        setAttendanceType("overtime");
+        setIncludeFullShift(false); // OT only at the second site!
+        setOtHours("2");
+      } else {
+        setAttendanceType("full_day");
+        setIncludeFullShift(true);
+        setOtHours("2");
+      }
+
+      if (projects && projects.length > 0) {
+        const usedProjId = existingDayEntries[0]?.project_id;
+        const alternativeProj = projects.find((p) => p.id !== usedProjId);
+        setProjectId(alternativeProj ? alternativeProj.id : projects[0].id);
+      } else {
+        setProjectId("");
+      }
+      setCustomSiteName("");
+      setAmount("");
     }
-  }, [projects, projectId]);
+  }, [date, isOpen, entryToEdit, existingDayEntries, projects]);
 
   if (!isOpen) return null;
 
@@ -101,10 +214,27 @@ export function MarkAttendanceModal({
     setIsSaving(true);
 
     try {
-      const selectedProj = projects.find((p) => p.id === projectId);
-      const projectName = selectedProj
-        ? `${selectedProj.name}${selectedProj.place ? ` (${selectedProj.place})` : ""}`
-        : "General Electrical Work";
+      let finalProjectId = projectId;
+      let projectName = "General Electrical Work";
+
+      if (projectId === "non_client_none") {
+        finalProjectId = "";
+        projectName = "General Work";
+      } else if (projectId === "non_client_workshop") {
+        finalProjectId = "";
+        projectName = "Workshop / Shop Duty";
+      } else if (projectId === "non_client_maintenance") {
+        finalProjectId = "";
+        projectName = "General Maintenance";
+      } else if (projectId === "non_client_custom") {
+        finalProjectId = "";
+        projectName = customSiteName.trim() || "Other External Site";
+      } else {
+        const selectedProj = projects.find((p) => p.id === projectId);
+        if (selectedProj) {
+          projectName = `${selectedProj.name}${selectedProj.place ? ` (${selectedProj.place})` : ""}`;
+        }
+      }
 
       let tachValue = "1";
       let otValue = "0";
@@ -126,9 +256,10 @@ export function MarkAttendanceModal({
       const wageAmount = attendanceType === "absent" ? 0 : Number(amount) || 0;
 
       await onSaveAttendance({
+        entryIdToUpdate: entryToEdit?.id,
         type: attendanceType,
         date,
-        projectId,
+        projectId: finalProjectId,
         projectName,
         tach: tachValue,
         otHours: otValue,
@@ -161,7 +292,11 @@ export function MarkAttendanceModal({
             </div>
             <div>
               <h3 className="font-bold text-white text-base leading-tight">
-                Mark Attendance
+                {entryToEdit
+                  ? "Edit Work Record"
+                  : existingDayEntries.length > 0
+                  ? "+ Add Extra Site / OT"
+                  : "Mark Attendance"}
               </h3>
               <p className="text-xs text-slate-400">
                 Worker: <strong className="text-slate-200">{worker.name}</strong>
@@ -182,6 +317,27 @@ export function MarkAttendanceModal({
           <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* Banner: Adding extra entry to a date that already has entries */}
+        {!entryToEdit && existingDayEntries.length > 0 && (
+          <div className="p-3 rounded-2xl bg-blue-500/10 border border-blue-500/25 text-xs text-blue-300 flex items-start gap-2.5">
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-400" />
+            <div>
+              <p className="font-semibold text-white">
+                Adding extra shift / OT for this day
+              </p>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                Already logged today:{" "}
+                {existingDayEntries.map((e, idx) => (
+                  <span key={e.id} className="font-medium text-emerald-300">
+                    {idx > 0 ? " • " : ""}
+                    {e.project_name || "Site"} ({e.attendance_status === "overtime" ? `+${e.ot}h OT` : `${e.tach || 1} Shift`})
+                  </span>
+                ))}
+              </p>
+            </div>
           </div>
         )}
 
@@ -374,32 +530,70 @@ export function MarkAttendanceModal({
                   onChange={(e) => setIncludeFullShift(e.target.checked)}
                   className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500"
                 />
-                <span>Includes regular Full Day Shift + Overtime hours</span>
+                <span className={includeFullShift ? "text-slate-200 font-medium" : "text-amber-300 font-semibold"}>
+                  {includeFullShift
+                    ? "Full Day Shift (1 Day) + Overtime hours"
+                    : "Overtime Only (0 regular shift — for extra OT at another site)"}
+                </span>
               </label>
             </div>
           )}
 
           {/* 4. Project Selection (Hidden if Absent) */}
           {attendanceType !== "absent" && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-blue-400" />
-                <span>Site / Project Worked</span>
-              </label>
-              <select
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#121317] border border-[#2d303a] rounded-xl text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} {p.place ? `(${p.place})` : ""}
-                  </option>
-                ))}
-                {projects.length === 0 && (
-                  <option value="">General Electrical Work</option>
-                )}
-              </select>
+            <div className="space-y-2">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Site / Project Worked</span>
+                  </label>
+                  {projectId.startsWith("non_client_") && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      Non-Client Work
+                    </span>
+                  )}
+                </div>
+                <select
+                  value={projectId}
+                  onChange={(e) => setProjectId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[#121317] border border-[#2d303a] rounded-xl text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                >
+                  <optgroup label="📋 Registered Client Projects">
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} {p.place ? `(${p.place})` : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="⚡ Non-Client / General Duties">
+                    <option value="non_client_none">⚡ General Work (No Specific Site)</option>
+                    <option value="non_client_workshop">🛠️ Workshop / Shop Duty</option>
+                    <option value="non_client_maintenance">🔧 General Maintenance / Service</option>
+                    <option value="non_client_custom">📍 Other External Site (Unlisted)...</option>
+                  </optgroup>
+                </select>
+              </div>
+
+              {/* Dynamic text input when Other External Site is chosen */}
+              {projectId === "non_client_custom" && (
+                <div className="space-y-1.5 p-3 rounded-2xl bg-amber-500/5 border border-amber-500/30 animate-in fade-in slide-in-from-top-1 duration-150">
+                  <label className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                    <span>Specify Site / Project Name</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Adimali Panchayat, KSEB Substation, Rajan House..."
+                    value={customSiteName}
+                    onChange={(e) => setCustomSiteName(e.target.value)}
+                    autoFocus
+                    className="w-full px-3.5 py-2.5 bg-[#121317] border border-[#2d303a] rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                  />
+                  <p className="text-[10px] text-slate-400">
+                    This work won&apos;t be billed to any registered client project.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 

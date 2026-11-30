@@ -297,28 +297,66 @@ export async function getLabourEntriesService(
       const proj = row.projects;
       const projectName = proj?.name ? `${proj.name}${proj.place ? ` (${proj.place})` : ""}` : "Site";
       const workDate = row.work_date ? new Date(row.work_date) : new Date();
-      const day = row.day || workDate.toLocaleDateString("en-US", { weekday: "short" });
+      let day = row.day || workDate.toLocaleDateString("en-US", { weekday: "short" });
+      let paymentMethod = "Cash";
+      let notes: string | undefined = undefined;
+      let customSite: string | undefined = undefined;
+
+      if (day && day.includes("||")) {
+        const parts = day.split("||");
+        day = parts[0] || workDate.toLocaleDateString("en-US", { weekday: "short" });
+
+        const sitePart = parts.find((p) => p.startsWith("SITE:"));
+        if (sitePart) {
+          customSite = sitePart.replace("SITE:", "").trim();
+        }
+
+        const methodPart = parts.find((p) => p.startsWith("METHOD:"));
+        if (methodPart) {
+          paymentMethod = methodPart.replace("METHOD:", "").trim();
+        } else if (parts[1] && !parts[1].includes(":")) {
+          paymentMethod = parts[1];
+        }
+
+        const notePart = parts.find((p) => p.startsWith("NOTE:"));
+        if (notePart) {
+          notes = notePart.replace("NOTE:", "").trim() || undefined;
+        } else if (parts[2] && !parts[2].includes(":")) {
+          notes = parts.slice(2).join("||").trim() || undefined;
+        }
+      }
 
       const paid = Number(row.amount_paid ?? row.amount ?? row.total_amount) || 0;
       const rawStatus = (row.attendance_status || "").trim().toLowerCase();
 
+      const tNum = Number(row.tach);
+      const oNum = Number(row.ot) || 0;
+
       let status: LabourAttendanceStatus = "full_day";
-      if (
-        rawStatus === "full_day" ||
-        rawStatus === "half_day" ||
-        rawStatus === "overtime" ||
-        rawStatus === "absent" ||
-        rawStatus === "payment_only"
-      ) {
-        status = rawStatus as LabourAttendanceStatus;
+      if (rawStatus === "payment_only" || (tNum === 0 && oNum === 0 && paid > 0)) {
+        status = "payment_only";
+      } else if (rawStatus === "absent" || (tNum === 0 && oNum === 0 && paid === 0)) {
+        status = "absent";
+      } else if (rawStatus === "overtime" || oNum > 0) {
+        status = "overtime";
+      } else if (rawStatus === "half_day" || tNum === 0.5) {
+        status = "half_day";
+      } else if (rawStatus === "full_day") {
+        status = "full_day";
       } else {
-        const tNum = Number(row.tach);
-        const oNum = Number(row.ot) || 0;
         if (oNum > 0) status = "overtime";
         else if (tNum === 0.5) status = "half_day";
         else if (tNum === 0) status = paid > 0 ? "payment_only" : "absent";
         else status = "full_day";
       }
+
+      // Payments do not belong to a client site unless custom site explicitly set
+      const isPayment = status === "payment_only";
+      const finalProjectName = isPayment
+        ? (customSite && customSite !== "Direct Wage" ? customSite : "Direct Wage")
+        : customSite || (projectName !== "Site" ? projectName : "General Work");
+      const finalNotes = (row as unknown as { notes?: string }).notes || notes;
+      const finalPaymentMethod = (row as unknown as { payment_method?: string }).payment_method || paymentMethod;
 
       const tachVal =
         row.tach !== undefined && row.tach !== null
@@ -338,12 +376,14 @@ export async function getLabourEntriesService(
         date: row.work_date || "",
         day,
         project_id: row.project_id || "",
-        project_name: projectName,
+        project_name: finalProjectName,
         tach: tachVal,
         ot: String(row.ot ?? "0"),
         amount_paid: paid,
         amount: paid,
         balance_amount: balance,
+        notes: finalNotes,
+        payment_method: finalPaymentMethod,
         attendance_status: status,
         created_at: row.created_at,
       };
@@ -367,7 +407,7 @@ export async function createLabourEntryService(input: CreateLabourEntryDTO): Pro
     const supabase = await createClient();
 
     const workDate = new Date(input.date);
-    const day = input.day || workDate.toLocaleDateString("en-US", { weekday: "short" });
+    const baseDay = input.day || workDate.toLocaleDateString("en-US", { weekday: "short" });
     const paidAmount = Number(input.amount_paid ?? input.amount) || 0;
     const balanceAmount = Number(input.balance_amount) || 0;
 
@@ -394,11 +434,35 @@ export async function createLabourEntryService(input: CreateLabourEntryDTO): Pro
 
     const otNum: number = attendanceStatus === "absent" ? 0 : parsedOt;
 
+    // Encode paymentMethod, notes, and custom site name into day as reliable fallback
+    let dayToSave = baseDay;
+    const metadataParts: string[] = [];
+    if (input.payment_method) metadataParts.push(`METHOD:${input.payment_method}`);
+    if (input.notes) metadataParts.push(`NOTE:${input.notes}`);
+    if (input.project_name && input.project_name.trim() !== "") {
+      metadataParts.push(`SITE:${input.project_name.trim()}`);
+    }
+
+    if (metadataParts.length > 0) {
+      dayToSave = `${baseDay}||${metadataParts.join("||")}`;
+    }
+
+    // Sanitize project_id to ensure invalid string (e.g. non_client_custom) is never passed to Postgres UUID column
+    const hasValidProjectId = isValidUUID(input.project_id);
+    let resolvedProjectId: string | null = hasValidProjectId ? input.project_id! : null;
+
+    if (!resolvedProjectId) {
+      const { data: anyProj } = await supabase.from("projects").select("id").limit(1).maybeSingle();
+      if (anyProj?.id) {
+        resolvedProjectId = anyProj.id;
+      }
+    }
+
     const insertPayload: Record<string, unknown> = {
       worker_id: input.worker_id,
-      project_id: input.project_id || null,
+      project_id: resolvedProjectId,
       work_date: input.date,
-      day: day,
+      day: dayToSave,
       tach: tachNum,
       ot: otNum,
       amount_paid: paidAmount,
@@ -414,6 +478,25 @@ export async function createLabourEntryService(input: CreateLabourEntryDTO): Pro
 
     let data: unknown = initialInsert.data;
     let error: { message?: string; code?: string } | null = initialInsert.error;
+
+    // Fallback -1: If project_id violates not-null constraint in database
+    if (error && (error.message?.includes("project_id") && (error.message?.includes("not-null") || error.code === "23502"))) {
+      const { data: anyProj } = await supabase.from("projects").select("id").limit(1).maybeSingle();
+      if (anyProj?.id) {
+        insertPayload.project_id = anyProj.id;
+        const retryProj = await supabase
+          .from("labour_logs")
+          .insert(insertPayload)
+          .select(LABOUR_LOG_COLUMNS)
+          .single();
+        if (!retryProj.error && retryProj.data) {
+          data = retryProj.data;
+          error = null;
+        } else {
+          error = retryProj.error;
+        }
+      }
+    }
 
     // Fallback 0: If balance_amount column does not exist yet in labour_logs
     if (error && (error.message?.includes("balance_amount") || error.code === "42703")) {
@@ -529,14 +612,16 @@ export async function createLabourEntryService(input: CreateLabourEntryDTO): Pro
           id: row.id,
           worker_id: row.worker_id,
           date: row.work_date || input.date,
-          day: row.day || day,
+          day: baseDay,
           project_id: row.project_id || "",
-          project_name: projectName,
+          project_name: input.project_name || projectName,
           tach: finalTach,
           ot: String(row.ot !== undefined && row.ot !== null ? row.ot : otNum),
           amount_paid: returnPaid,
           amount: returnPaid,
           balance_amount: Number(row.balance_amount) || balanceAmount,
+          notes: input.notes,
+          payment_method: input.payment_method || "Cash",
           attendance_status: (row.attendance_status as LabourAttendanceStatus) || attendanceStatus,
           created_at: row.created_at || new Date().toISOString(),
         },

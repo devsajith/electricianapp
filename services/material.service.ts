@@ -154,6 +154,61 @@ export async function createMaterialService(
   }
 }
 
+/**
+ * Helper: Find or create a material in the main materials catalog (public.materials)
+ * Automatically ensures custom items added to lists are saved into the master materials list.
+ */
+export async function findOrCreateMaterialService(item: {
+  name: string;
+  cat?: string | null;
+  brand?: string | null;
+  unit?: string | null;
+}): Promise<{ data?: Material; error?: string }> {
+  try {
+    const supabase = await createClient();
+    const cleanName = item.name.trim();
+    if (!cleanName) {
+      return { error: "Material name is required." };
+    }
+
+    // 1. Check if a material with the same name already exists in materials (case-insensitive)
+    const { data: existing, error: findError } = await supabase
+      .from("materials")
+      .select(MATERIAL_COLUMNS)
+      .ilike("name", cleanName)
+      .limit(1)
+      .maybeSingle();
+
+    if (!findError && existing?.id) {
+      return { data: existing as Material };
+    }
+
+    // 2. Insert into public.materials table
+    const insertData: Record<string, unknown> = {
+      name: cleanName,
+      cat: item.cat?.trim() || "Electrical",
+      brand: item.brand?.trim() || null,
+      unit: item.unit?.trim() || "No",
+    };
+
+    const { data: inserted, error: insertError } = await supabase
+      .from("materials")
+      .insert(insertData)
+      .select(MATERIAL_COLUMNS)
+      .single();
+
+    if (insertError) {
+      console.error("Error inserting custom material into materials catalog:", insertError.message);
+      return { error: insertError.message };
+    }
+
+    return { data: inserted as Material };
+  } catch (err) {
+    console.error("Service error (findOrCreateMaterialService):", err);
+    return { error: err instanceof Error ? err.message : "Internal server error" };
+  }
+}
+
 export async function updateMaterialService(
   id: string,
   input: Partial<{ name: string; cat: string; brand: string; unit: string }>
@@ -404,15 +459,43 @@ export async function createMaterialListService(
 
     // 2. Insert items if any
     if (input.items && input.items.length > 0) {
-      const itemsPayload = input.items.map((item) => ({
-        list_id: createdList.id,
-        material_id: isValidUUID(item.material_id) ? item.material_id : null,
-        name: item.name.trim(),
-        brand: item.brand?.trim() || null,
-        unit: item.unit.trim() || "No",
-        qty: Number(item.qty) || 1,
-        is_purchased: false,
-      }));
+      // Ensure any custom items (without a valid material_id) are also saved to the main materials catalog
+      const itemsPayload = await Promise.all(
+        input.items.map(async (item) => {
+          let matId = isValidUUID(item.material_id) ? item.material_id : null;
+          let brand = item.brand?.trim() || null;
+          let unit = item.unit?.trim() || "No";
+          const cat = item.cat?.trim() || null;
+
+          if (!matId && item.name?.trim()) {
+            try {
+              const syncRes = await findOrCreateMaterialService({
+                name: item.name,
+                cat,
+                brand,
+                unit,
+              });
+              if (syncRes.data?.id) {
+                matId = syncRes.data.id;
+                if (!brand && syncRes.data.brand) brand = syncRes.data.brand;
+                if (!unit && syncRes.data.unit) unit = syncRes.data.unit;
+              }
+            } catch (err) {
+              console.warn("Failed to sync custom item to materials table:", err);
+            }
+          }
+
+          return {
+            list_id: createdList.id,
+            material_id: matId,
+            name: item.name.trim(),
+            brand,
+            unit,
+            qty: Number(item.qty) || 1,
+            is_purchased: false,
+          };
+        })
+      );
 
       const { error: itemsError } = await supabase
         .from("material_list_items")
@@ -577,12 +660,36 @@ export async function addMaterialListItemService(
   try {
     const supabase = await createClient();
 
+    let matId = isValidUUID(item.material_id) ? item.material_id : null;
+    let brand = item.brand?.trim() || null;
+    let unit = item.unit?.trim() || "No";
+    const cat = item.cat?.trim() || null;
+
+    // If custom item (no material_id), automatically save into the main materials catalog
+    if (!matId && item.name?.trim()) {
+      try {
+        const syncRes = await findOrCreateMaterialService({
+          name: item.name,
+          cat,
+          brand,
+          unit,
+        });
+        if (syncRes.data?.id) {
+          matId = syncRes.data.id;
+          if (!brand && syncRes.data.brand) brand = syncRes.data.brand;
+          if (!unit && syncRes.data.unit) unit = syncRes.data.unit;
+        }
+      } catch (err) {
+        console.warn("Failed to sync custom item to materials table:", err);
+      }
+    }
+
     const insertPayload: Record<string, unknown> = {
       list_id: listId,
-      material_id: isValidUUID(item.material_id) ? item.material_id : null,
+      material_id: matId,
       name: item.name.trim(),
-      brand: item.brand?.trim() || null,
-      unit: item.unit.trim() || "No",
+      brand,
+      unit,
       qty: Number(item.qty) || 1,
       is_purchased: false,
     };
@@ -654,16 +761,44 @@ export async function addMaterialListItemsBatchService(
   try {
     const supabase = await createClient();
 
-    const insertPayloads = items.map((item) => ({
-      list_id: listId,
-      material_id: isValidUUID(item.material_id) ? item.material_id : null,
-      name: item.name.trim(),
-      cat: item.cat?.trim() || null,
-      brand: item.brand?.trim() || null,
-      unit: item.unit.trim() || "No",
-      qty: Math.max(1, Number(item.qty) || 1),
-      is_purchased: false,
-    }));
+    // Ensure custom items are also saved to the main materials catalog
+    const insertPayloads = await Promise.all(
+      items.map(async (item) => {
+        let matId = isValidUUID(item.material_id) ? item.material_id : null;
+        let brand = item.brand?.trim() || null;
+        let unit = item.unit?.trim() || "No";
+        const cat = item.cat?.trim() || null;
+
+        if (!matId && item.name?.trim()) {
+          try {
+            const syncRes = await findOrCreateMaterialService({
+              name: item.name,
+              cat,
+              brand,
+              unit,
+            });
+            if (syncRes.data?.id) {
+              matId = syncRes.data.id;
+              if (!brand && syncRes.data.brand) brand = syncRes.data.brand;
+              if (!unit && syncRes.data.unit) unit = syncRes.data.unit;
+            }
+          } catch (err) {
+            console.warn("Failed to sync custom item to materials table:", err);
+          }
+        }
+
+        return {
+          list_id: listId,
+          material_id: matId,
+          name: item.name.trim(),
+          cat,
+          brand,
+          unit,
+          qty: Math.max(1, Number(item.qty) || 1),
+          is_purchased: false,
+        };
+      })
+    );
 
     const { data, error } = await supabase
       .from("material_list_items")

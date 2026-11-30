@@ -12,6 +12,7 @@ import {
   updateMaterialListItemQtyService,
   toggleMaterialListItemPurchasedService,
   getMaterialsService,
+  findOrCreateMaterialService,
 } from "@/services/material.service";
 import { getProjectsService } from "@/services/project.service";
 import {
@@ -60,6 +61,7 @@ export async function createMaterialListAction(input: CreateMaterialListDTO) {
     }
 
     revalidatePath("/dashboard/item-list");
+    revalidatePath("/dashboard/materials");
     if (input.project_id) {
       revalidatePath(`/dashboard/projects/${input.project_id}`);
     }
@@ -155,6 +157,7 @@ export async function addMaterialListItemAction(
       return { error: error || "Failed to add item to material list." };
     }
     revalidatePath(`/dashboard/item-list/${listId}`);
+    revalidatePath("/dashboard/materials");
     return { success: true, data };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to add item.";
@@ -182,10 +185,32 @@ export async function addMaterialListItemsBatchAction(
       return { error: error || "Failed to add items to material list." };
     }
     revalidatePath(`/dashboard/item-list/${listId}`);
+    revalidatePath("/dashboard/materials");
     return { success: true, data };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to add items.";
     return { error: message };
+  }
+}
+
+export async function createCustomMaterialAction(input: {
+  name: string;
+  cat?: string | null;
+  brand?: string | null;
+  unit: string;
+}): Promise<{ success: boolean; data?: Material; error?: string }> {
+  try {
+    const res = await findOrCreateMaterialService(input);
+    if (res.error || !res.data) {
+      return { success: false, error: res.error || "Failed to create material." };
+    }
+    revalidatePath("/dashboard/materials");
+    return { success: true, data: res.data };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to create material.",
+    };
   }
 }
 
