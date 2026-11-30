@@ -12,6 +12,8 @@ import {
   IndianRupee,
   Building2,
   CheckCircle2,
+  FileText,
+  Wallet,
   Info,
   X,
   AlertTriangle,
@@ -86,6 +88,7 @@ export function LabourDetailClient({
 
   // Modals state
   const [isAttendanceModalOpen, setIsAttendanceModalOpen] = useState(false);
+  const [entryToEdit, setEntryToEdit] = useState<LabourEntry | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
 
@@ -119,11 +122,12 @@ export function LabourDetailClient({
     }
   }, [id]);
 
-  // Open Attendance modal with preselected date
-  const handleOpenMarkAttendance = (dateStr?: string) => {
+  // Open Attendance modal with preselected date and optional entry to edit
+  const handleOpenMarkAttendance = (dateStr?: string, entry?: LabourEntry) => {
     if (dateStr) {
       setAttendanceInitialDate(dateStr);
     }
+    setEntryToEdit(entry || null);
     setIsAttendanceModalOpen(true);
   };
 
@@ -134,6 +138,7 @@ export function LabourDetailClient({
 
   // 1. Attendance Saver (supports Full Day, Half Day, Over Time with hours, Absent)
   const handleSaveAttendance = async (attendanceData: {
+    entryIdToUpdate?: string;
     type: AttendanceOption;
     date: string;
     projectId: string;
@@ -145,9 +150,33 @@ export function LabourDetailClient({
   }) => {
     if (!worker) return;
 
+    // Only delete existing record if explicitly updating that specific entry
+    let entryToReplace: LabourEntry | undefined = undefined;
+    if (attendanceData.entryIdToUpdate) {
+      entryToReplace = entries.find((e) => e.id === attendanceData.entryIdToUpdate);
+      if (entryToReplace) {
+        try {
+          await deleteLabourEntryAction(entryToReplace.id);
+        } catch (delErr) {
+          console.error("Failed to replace old attendance entry:", delErr);
+        }
+      }
+    }
+
+    // Use passed projectId if valid UUID, or fallback to first available project to satisfy database not-null constraint
+    const isProjectIdValid =
+      typeof attendanceData.projectId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(attendanceData.projectId.trim());
+
+    const targetProjectId = isProjectIdValid
+      ? attendanceData.projectId
+      : projects && projects.length > 0
+      ? projects[0].id
+      : "";
+
     const res = await createLabourEntryAction({
       worker_id: worker.id,
-      project_id: attendanceData.projectId,
+      project_id: targetProjectId,
       project_name: attendanceData.projectName,
       date: attendanceData.date,
       day: getDayName(attendanceData.date),
@@ -161,7 +190,13 @@ export function LabourDetailClient({
     if (res.error) {
       throw new Error(res.error);
     } else if (res.data) {
-      setEntries((prev) => [res.data!, ...prev]);
+      setEntries((prev) => {
+        const remaining = entryToReplace
+          ? prev.filter((item) => item.id !== entryToReplace.id)
+          : prev;
+        return [res.data!, ...remaining];
+      });
+      loadData();
     }
   };
 
@@ -177,10 +212,15 @@ export function LabourDetailClient({
   }) => {
     if (!worker) return;
 
+    // Use passed projectId or fallback to first available project to satisfy database not-null constraint
+    const targetProjectId =
+      paymentData.projectId ||
+      (projects && projects.length > 0 ? projects[0].id : "");
+
     const res = await createLabourEntryAction({
       worker_id: worker.id,
-      project_id: paymentData.projectId || "",
-      project_name: paymentData.projectName || "Direct Wage Payment",
+      project_id: targetProjectId,
+      project_name: "Direct Wage",
       date: paymentData.date,
       day: getDayName(paymentData.date),
       tach: "0",
@@ -197,6 +237,7 @@ export function LabourDetailClient({
       throw new Error(res.error);
     } else if (res.data) {
       setEntries((prev) => [res.data!, ...prev]);
+      loadData();
     }
   };
 
@@ -340,7 +381,7 @@ export function LabourDetailClient({
       </HeaderSlot>
 
       {/* 2. Top Summary Banner with Quick Actions */}
-      <div className="mt-2 mb-5 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#1a1c22] to-[#15171d] border border-[#282a33] flex items-center justify-between gap-3 shadow-sm flex-wrap sm:flex-nowrap">
+      <div className="mt-2 mb-5 p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#181a20] border border-slate-200 dark:border-[#282a33] flex items-center justify-between gap-3 shadow-xs flex-wrap sm:flex-nowrap">
         <div className="flex items-center gap-4 sm:gap-6 flex-wrap">
           {/* Attendance metric */}
           <button
@@ -348,15 +389,15 @@ export function LabourDetailClient({
             onClick={() => setActiveSection("attendance")}
             className="text-left group cursor-pointer"
           >
-            <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
+            <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider block">
               Attendance
             </span>
-            <div className="text-sm sm:text-base font-bold text-white group-hover:text-emerald-400 font-mono transition-colors">
-              {attendanceDaysCount} <span className="text-xs text-slate-400 font-normal">Days Worked</span>
+            <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 font-mono transition-colors">
+              {attendanceDaysCount} <span className="text-xs text-slate-500 dark:text-slate-400 font-normal">Days Worked</span>
             </div>
           </button>
 
-          <div className="h-8 w-px bg-slate-800 hidden sm:block" />
+          <div className="h-8 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block" />
 
           {/* Wages metric */}
           <button
@@ -364,26 +405,26 @@ export function LabourDetailClient({
             onClick={() => setActiveSection("payments")}
             className="text-left group cursor-pointer"
           >
-            <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
+            <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider block">
               Total Wages Paid
             </span>
-            <div className="text-sm sm:text-base font-bold text-emerald-400 group-hover:text-emerald-300 font-mono transition-colors">
+            <div className="text-sm sm:text-base font-bold text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-500 font-mono transition-colors">
               ₹{totalWages.toLocaleString("en-IN")}
             </div>
           </button>
 
           {totalBalance > 0 && (
             <>
-              <div className="h-8 w-px bg-slate-800 hidden sm:block" />
+              <div className="h-8 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block" />
               <button
                 type="button"
                 onClick={() => setActiveSection("payments")}
                 className="text-left group cursor-pointer"
               >
-                <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider block">
+                <span className="text-[10px] uppercase font-bold text-amber-600 dark:text-amber-400 tracking-wider block">
                   Pending Balance
                 </span>
-                <div className="text-sm sm:text-base font-bold text-amber-400 group-hover:text-amber-300 font-mono transition-colors">
+                <div className="text-sm sm:text-base font-bold text-amber-600 dark:text-amber-400 group-hover:text-amber-500 font-mono transition-colors">
                   ₹{totalBalance.toLocaleString("en-IN")}
                 </div>
               </button>
@@ -392,12 +433,12 @@ export function LabourDetailClient({
         </div>
 
         {/* Quick Top Actions */}
-        <div className="flex items-center gap-2 w-full sm:w-auto justify-end pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-800/80">
+        <div className="flex items-center gap-2 w-full sm:w-auto justify-end pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200 dark:border-slate-800/80">
           <Button
             type="button"
             size="sm"
             onClick={() => handleOpenMarkAttendance()}
-            className="rounded-xl bg-emerald-600/90 hover:bg-emerald-600 text-white font-bold text-xs h-8 px-3 shadow-sm flex items-center gap-1.5"
+            className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs h-8 px-3 shadow-sm flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Mark Attendance</span>
@@ -416,19 +457,19 @@ export function LabourDetailClient({
       </div>
 
       {/* 3. Dedicated Section Switcher Tabs */}
-      <div className="flex items-center gap-1.5 p-1 bg-[#181a20] border border-[#282a33] rounded-2xl mb-4 shadow-sm">
+      <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-[#181a20] border border-slate-200 dark:border-[#282a33] rounded-2xl mb-4 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveSection("attendance")}
           className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
             activeSection === "attendance"
-              ? "bg-emerald-500/20 text-emerald-400 shadow-sm border border-emerald-500/40"
-              : "text-slate-400 hover:text-white"
+              ? "bg-white dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 shadow-xs border border-emerald-500/30 font-extrabold"
+              : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
           }`}
         >
           <Calendar className="w-4 h-4" />
           <span>Attendance &amp; Shifts</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-500/30 text-emerald-300 font-mono">
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-100 dark:bg-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-mono font-bold">
             {attendanceDaysCount} Days
           </span>
         </button>
@@ -438,17 +479,17 @@ export function LabourDetailClient({
           onClick={() => setActiveSection("payments")}
           className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
             activeSection === "payments"
-              ? "bg-[#1a73e8]/20 text-[#8ab4f8] shadow-sm border border-[#1a73e8]/40"
-              : "text-slate-400 hover:text-white"
+              ? "bg-white dark:bg-[#1a73e8]/20 text-blue-700 dark:text-[#8ab4f8] shadow-xs border border-blue-500/30 font-extrabold"
+              : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
           }`}
         >
           <IndianRupee className="w-4 h-4" />
           <span>Payments to Labour</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-[#1a73e8]/30 text-blue-300 font-mono">
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-100 dark:bg-[#1a73e8]/30 text-blue-700 dark:text-blue-300 font-mono font-bold">
             ₹{totalWages.toLocaleString("en-IN")}
           </span>
           {totalBalance > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono">
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 font-mono font-bold">
               Bal: ₹{totalBalance.toLocaleString("en-IN")}
             </span>
           )}
@@ -469,12 +510,12 @@ export function LabourDetailClient({
         /* 5. SECTION 2: PAYMENTS TO LABOUR */
         <div className="flex-1 space-y-4 pb-24">
           {/* Payment Section Header Card */}
-          <div className="p-4 rounded-2xl bg-[#181a20] border border-[#262832] flex items-center justify-between gap-3 shadow-sm flex-wrap sm:flex-nowrap">
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#181a20] border border-slate-200 dark:border-[#262832] flex items-center justify-between gap-3 shadow-xs flex-wrap sm:flex-nowrap">
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Payment History &amp; Ledger
               </span>
-              <h4 className="text-sm sm:text-base font-bold text-white">
+              <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                 Wages paid to {worker.name}
               </h4>
             </div>
@@ -492,12 +533,12 @@ export function LabourDetailClient({
 
           {/* Payment Feed */}
           {paymentEntries.length === 0 ? (
-            <div className="text-center py-16 px-4 space-y-3 bg-[#181a20] rounded-2xl border border-[#262832]">
-              <div className="w-16 h-16 rounded-full bg-[#14151a] border border-[#292c36] flex items-center justify-center mx-auto text-slate-500">
+            <div className="text-center py-16 px-4 space-y-3 bg-white dark:bg-[#181a20] rounded-2xl border border-slate-200 dark:border-[#262832]">
+              <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-[#14151a] border border-slate-200 dark:border-[#292c36] flex items-center justify-center mx-auto text-slate-500">
                 <IndianRupee className="w-8 h-8 stroke-[1.5]" />
               </div>
-              <h3 className="text-sm font-bold text-white">No payment records yet</h3>
-              <p className="text-xs text-slate-400 max-w-xs mx-auto">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">No payment records yet</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
                 Tap &quot;Record Payment&quot; below to log wage payouts, cash disbursements, or UPI transfers.
               </p>
               <Button
@@ -515,7 +556,7 @@ export function LabourDetailClient({
                 <div key={`group-${groupIdx}`} className="space-y-3">
                   {/* Date Header Divider */}
                   <div className="flex items-center justify-center py-1">
-                    <div className="px-3 py-1 rounded-full bg-[#18191f] border border-[#262832] text-[10px] font-semibold text-slate-400 tracking-tight shadow-xs">
+                    <div className="px-3 py-1 rounded-full bg-slate-100 dark:bg-[#18191f] border border-slate-200 dark:border-[#262832] text-[10px] font-semibold text-slate-600 dark:text-slate-300 tracking-tight shadow-xs">
                       {group.header}
                     </div>
                   </div>
@@ -527,48 +568,78 @@ export function LabourDetailClient({
                       const bal = Number(entry.balance_amount) || 0;
 
                       return (
-                        <div key={entry.id} className="flex justify-end ml-4 sm:ml-16">
-                          <div className="w-full max-w-md rounded-3xl rounded-tr-xs bg-[#242630] border border-[#343846] p-4 text-white shadow-md hover:border-emerald-500/30 transition-all">
-                            <div className="flex items-center justify-between text-xs text-slate-300 pb-1">
-                              <span className="font-semibold truncate max-w-[200px]">
-                                Payment to {worker.name}
-                              </span>
+                        <div key={entry.id} className="flex justify-end ml-2 sm:ml-12">
+                          <div className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-white dark:bg-[#181a20] border border-slate-200 dark:border-[#282a35] p-4 text-slate-900 dark:text-white shadow-xs hover:border-emerald-500/40 dark:hover:border-emerald-500/40 transition-all space-y-2.5">
+                            {/* Card Header: Title and Delete Button */}
+                            <div className="flex items-center justify-between text-xs pb-1.5 border-b border-slate-100 dark:border-[#262832]">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                                <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                                  Payment to {worker.name}
+                                </span>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteEntry(entry.id, amt)}
                                 title="Delete payment"
-                                className="p-1 rounded-full text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                                className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 dark:hover:text-rose-400 transition-colors shrink-0"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
 
-                            {/* Big Amount and Balance */}
-                            <div className="flex items-baseline justify-between py-1 flex-wrap gap-2">
+                            {/* Big Amount and Date */}
+                            <div className="flex items-baseline justify-between flex-wrap gap-2">
                               <div>
-                                <span className="text-xl sm:text-2xl font-black font-mono text-emerald-400">
+                                <span className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 tracking-tight">
                                   ₹{amt.toLocaleString("en-IN")}
                                 </span>
                                 {bal > 0 && (
-                                  <div className="text-[11px] font-mono text-amber-400 font-semibold mt-0.5">
-                                    Pending Balance: ₹{bal.toLocaleString("en-IN")}
+                                  <div className="text-[11px] font-mono text-amber-700 dark:text-amber-300 font-bold mt-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 inline-flex items-center gap-1">
+                                    <span>Pending Balance:</span>
+                                    <span>₹{bal.toLocaleString("en-IN")}</span>
                                   </div>
                                 )}
                               </div>
-                              <span className="text-[11px] text-slate-400 font-mono">
+                              <span className="text-xs text-slate-600 dark:text-slate-300 font-mono font-semibold">
                                 {entry.day} • {entry.date}
                               </span>
                             </div>
 
-                            {/* Project Reference Badge and Payment Mode */}
-                            <div className="flex items-center justify-between text-[11px] text-slate-400 border-t border-[#343846] pt-2 mt-2">
-                              <div className="flex items-center gap-1.5 truncate">
-                                <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                                <span className="truncate">
-                                  {entry.project_name || "General Wage Settlement"}
-                                </span>
+                            {/* Note / Reference */}
+                            {entry.notes && (
+                              <div className="flex items-start gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-[#262832] text-xs">
+                                <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                                <div className="leading-relaxed break-words text-slate-700 dark:text-slate-200">
+                                  <span className="font-semibold text-slate-900 dark:text-white">Note: </span>
+                                  <span>{entry.notes}</span>
+                                </div>
                               </div>
-                              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                            )}
+
+                            {/* Footer: Project (if set) and Payment Mode */}
+                            <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 pt-1.5 border-t border-slate-100 dark:border-[#262832]">
+                              <div className="flex items-center gap-1.5 min-w-0 truncate">
+                                {entry.project_name &&
+                                entry.project_name !== "Site" &&
+                                entry.project_name !== "Direct Wage" &&
+                                entry.project_name !== "General Wage Settlement" &&
+                                entry.attendance_status !== "payment_only" ? (
+                                  <>
+                                    <Building2 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                                    <span className="truncate text-slate-600 dark:text-slate-400 font-medium">
+                                      {entry.project_name}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 font-medium text-[11px]">
+                                    <Wallet className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400 shrink-0" />
+                                    <span>Direct Wage Payment</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <span className="text-[10px] uppercase font-mono font-bold px-2.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
                                 {entry.payment_method || "Cash"}
                               </span>
                             </div>
@@ -623,10 +694,15 @@ export function LabourDetailClient({
       {/* 7. Dedicated Mark Attendance Modal */}
       <MarkAttendanceModal
         isOpen={isAttendanceModalOpen}
-        onClose={() => setIsAttendanceModalOpen(false)}
+        onClose={() => {
+          setIsAttendanceModalOpen(false);
+          setEntryToEdit(null);
+        }}
         worker={worker}
         projects={projects}
         initialDate={attendanceInitialDate}
+        entries={entries}
+        entryToEdit={entryToEdit}
         onSaveAttendance={handleSaveAttendance}
       />
 

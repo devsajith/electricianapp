@@ -61,7 +61,7 @@ export default function MaterialListDetailPage({
   const [customCat, setCustomCat] = useState("Electrical");
   const [customBrand, setCustomBrand] = useState("");
   const [customUnit, setCustomUnit] = useState("No");
-  const [customQty, setCustomQty] = useState(1);
+  const [customQty, setCustomQty] = useState<string>("1");
   const [isCustomAdding, setIsCustomAdding] = useState(false);
   const [customModalError, setCustomModalError] = useState<string | null>(null);
 
@@ -299,11 +299,16 @@ export default function MaterialListDetailPage({
     }
   };
 
-  // Add Custom Item handler
+  // Add Custom Item handler (saves to list & master materials catalog)
   const handleAddCustomItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customName.trim()) {
       setCustomModalError("Material Name is required.");
+      return;
+    }
+    const parsedQty = parseFloat(customQty);
+    if (!customQty.trim() || isNaN(parsedQty) || parsedQty <= 0) {
+      setCustomModalError("Please enter a valid quantity greater than 0.");
       return;
     }
 
@@ -315,7 +320,7 @@ export default function MaterialListDetailPage({
       cat: customCat.trim() || null,
       brand: customBrand.trim() || null,
       unit: customUnit.trim() || "No",
-      qty: Math.max(1, Number(customQty) || 1),
+      qty: parsedQty,
     });
 
     setIsCustomAdding(false);
@@ -325,8 +330,9 @@ export default function MaterialListDetailPage({
       setCustomName("");
       setCustomBrand("");
       setCustomUnit("No");
-      setCustomQty(1);
+      setCustomQty("1");
       setIsCustomModalOpen(false);
+      toast.success("Material added to list & saved to master catalog!");
     } else {
       setCustomModalError(res.error || "Failed to add custom item.");
     }
@@ -1011,11 +1017,16 @@ export default function MaterialListDetailPage({
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-400">
-                  <Plus className="w-4 h-4" />
+              <div className="flex items-center gap-2.5">
+                <span className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400">
+                  <Plus className="w-5 h-5" />
                 </span>
-                <h3 className="font-bold text-white text-base">Add Material Item</h3>
+                <div>
+                  <h3 className="font-bold text-white text-base">Add Custom Material</h3>
+                  <p className="text-[11px] text-slate-400">
+                    Will be added to this list and automatically saved into the master materials catalog.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -1109,10 +1120,12 @@ export default function MaterialListDetailPage({
                   </label>
                   <input
                     type="number"
-                    min="1"
+                    min="0.01"
+                    step="any"
                     value={customQty}
-                    onChange={(e) => setCustomQty(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 font-mono font-bold focus:outline-none focus:border-emerald-500"
+                    onChange={(e) => setCustomQty(e.target.value)}
+                    placeholder="Enter qty"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 font-mono font-bold placeholder:text-slate-600 placeholder:font-normal focus:outline-none focus:border-emerald-500"
                     required
                   />
                 </div>
@@ -1131,12 +1144,18 @@ export default function MaterialListDetailPage({
                 </Button>
                 <Button
                   type="submit"
-                  disabled={isCustomAdding}
+                  disabled={
+                    isCustomAdding ||
+                    !customName.trim() ||
+                    !customQty.trim() ||
+                    isNaN(parseFloat(customQty)) ||
+                    parseFloat(customQty) <= 0
+                  }
                   size="sm"
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs gap-1.5 shadow-md"
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs gap-1.5 shadow-md disabled:opacity-50"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>{isCustomAdding ? "Adding..." : "Add to Material List"}</span>
+                  <span>{isCustomAdding ? "Saving..." : "Add & Save to Materials"}</span>
                 </Button>
               </div>
             </form>
