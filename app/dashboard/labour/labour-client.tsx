@@ -367,7 +367,7 @@ export default function LabourClient({
                   type="text"
                   value={entryOt}
                   onChange={(e) => setEntryOt(e.target.value)}
-                  placeholder="e.g. 2 hrs"
+                  placeholder="e.g. 0.5 or 1"
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono"
                 />
               </div>

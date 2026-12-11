@@ -25,6 +25,18 @@ import { Button } from "@/components/ui/button";
 
 export type DayStatus = "full_day" | "half_day" | "overtime" | "absent" | "payment_only" | "none";
 
+function formatOtTachShort(ot: number): string {
+  if (ot === 0.5) return "Half Day";
+  if (ot === 1) return "Full Day";
+  return `${Number.isInteger(ot) ? ot : ot.toFixed(1)} Days`;
+}
+
+function formatOtCellTag(ot: number): string {
+  if (ot === 0.5) return "+½ Day OT";
+  if (ot === 1) return "+1 Day OT";
+  return `+${Number.isInteger(ot) ? ot : ot.toFixed(1)}d OT`;
+}
+
 export function getDayAttendanceStatus(list: LabourEntry[]): {
   status: DayStatus;
   otHours: number;
@@ -62,9 +74,10 @@ export function getDayAttendanceStatus(list: LabourEntry[]): {
   }
 
   if (hasOt) {
-    if (totalTach >= 1) return { status: "overtime", otHours, totalWage, label: `1 Day + ${otHours}h OT` };
-    if (totalTach >= 0.5) return { status: "overtime", otHours, totalWage, label: `½ Day + ${otHours}h OT` };
-    return { status: "overtime", otHours, totalWage, label: `+${otHours}h OT` };
+    const otTag = formatOtCellTag(otHours);
+    if (totalTach >= 1) return { status: "overtime", otHours, totalWage, label: `1 Day ${otTag}` };
+    if (totalTach >= 0.5) return { status: "overtime", otHours, totalWage, label: `½ Day ${otTag}` };
+    return { status: "overtime", otHours, totalWage, label: otTag };
   }
   if (totalTach >= 1) return { status: "full_day", otHours: 0, totalWage, label: "Full Day" };
   if (totalTach >= 0.5) return { status: "half_day", otHours: 0, totalWage, label: "Half Day" };
@@ -162,6 +175,7 @@ export function LabourAttendanceCalendar({
     let otHoursCount = 0;
     let absentCount = 0;
     let totalWages = 0;
+    let totalRegularTach = 0;
 
     const prefix = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}`;
 
@@ -185,6 +199,7 @@ export function LabourAttendanceCalendar({
           }
         }
 
+        totalRegularTach += dayTach;
         otHoursCount += dayOt;
         if (dayTach >= 1) {
           fullDaysCount += 1;
@@ -196,7 +211,7 @@ export function LabourAttendanceCalendar({
       }
     });
 
-    const totalWorkingDays = fullDaysCount + halfDaysCount * 0.5;
+    const totalWorkingDays = totalRegularTach;
 
     return {
       fullDaysCount,
@@ -350,11 +365,16 @@ export function LabourAttendanceCalendar({
               <CalendarIcon className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight">
-                {MONTH_NAMES[viewMonth]} {viewYear}
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight">
+                  {MONTH_NAMES[viewMonth]} {viewYear}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-mono">
+                  Total: {Number.isInteger(monthlyStats.totalWorkingDays) ? monthlyStats.totalWorkingDays : monthlyStats.totalWorkingDays.toFixed(1)} Shifts
+                </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Attendance sheet for <strong className="text-slate-800 dark:text-slate-200">{workerName}</strong>
+                Attendance sheet for <strong className="text-slate-800 dark:text-slate-200">{workerName}</strong> (2 Half = 1 Shift)
               </p>
             </div>
           </div>
@@ -421,7 +441,8 @@ export function LabourAttendanceCalendar({
                 <Zap className="w-3 h-3" /> Over Time
               </span>
               <div className="text-base sm:text-lg font-bold text-purple-700 dark:text-purple-300 font-mono mt-0.5">
-                {monthlyStats.otHoursCount} <span className="text-xs text-slate-500 dark:text-slate-400 font-normal">Hrs</span>
+                {Number.isInteger(monthlyStats.otHoursCount) ? monthlyStats.otHoursCount : monthlyStats.otHoursCount.toFixed(1)}{" "}
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-normal">Shifts</span>
               </div>
             </div>
             <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
@@ -556,7 +577,7 @@ export function LabourAttendanceCalendar({
                   )}
                   {status === "overtime" && (
                     <span className="text-[8px] sm:text-[9px] text-purple-600 dark:text-purple-400 font-bold block truncate">
-                      +{otHours}h OT
+                      {formatOtCellTag(otHours)}
                     </span>
                   )}
                   {status === "absent" && (
@@ -809,7 +830,7 @@ export function LabourAttendanceCalendar({
                                 : isAbsent
                                 ? "Absent"
                                 : ot > 0
-                                ? `Overtime (${entry.ot}h)`
+                                ? `OT (${formatOtTachShort(ot)})`
                                 : tach === 0.5
                                 ? "Half Day"
                                 : "Full Day"}
@@ -842,7 +863,7 @@ export function LabourAttendanceCalendar({
                               )}
                               {ot > 0 && (
                                 <span className="text-purple-600 dark:text-purple-400 font-semibold">
-                                  • {entry.ot} hrs Overtime
+                                  • {formatOtTachShort(ot)} Overtime
                                 </span>
                               )}
                               {wage > 0 && (
@@ -1052,7 +1073,7 @@ export function LabourAttendanceCalendar({
                                 : isAbsent
                                 ? "Absent"
                                 : ot > 0
-                                ? `Overtime (${entry.ot}h)`
+                                ? `OT (${formatOtTachShort(ot)})`
                                 : tach === 0.5
                                 ? "Half Day"
                                 : "Full Day"}
@@ -1085,7 +1106,7 @@ export function LabourAttendanceCalendar({
                               )}
                               {ot > 0 && (
                                 <span className="text-purple-600 dark:text-purple-400 font-semibold">
-                                  • {entry.ot} hrs Overtime
+                                  • {formatOtTachShort(ot)} Overtime
                                 </span>
                               )}
                               {wage > 0 && (

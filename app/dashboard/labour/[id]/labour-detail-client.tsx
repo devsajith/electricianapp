@@ -293,14 +293,24 @@ export function LabourDetailClient({
     (sum, e) => sum + (Number(e.balance_amount) || 0),
     0
   );
-  const attendanceDaysCount = entries.filter((e) => {
+  const attendanceDaysCount = entries.reduce((sum, e) => {
     if (e.attendance_status === "absent" || e.attendance_status === "payment_only") {
-      return false;
+      return sum;
     }
-    const tach = Number(e.tach);
-    const ot = Number(e.ot) || 0;
-    return tach > 0 || ot > 0;
-  }).length;
+    return sum + (Number(e.tach) || 0);
+  }, 0);
+  const totalOtShifts = entries.reduce((sum, e) => {
+    if (e.attendance_status === "absent" || e.attendance_status === "payment_only") {
+      return sum;
+    }
+    return sum + (Number(e.ot) || 0);
+  }, 0);
+  const formattedTotalWork = Number.isInteger(attendanceDaysCount)
+    ? String(attendanceDaysCount)
+    : attendanceDaysCount.toFixed(1);
+  const formattedTotalOt = Number.isInteger(totalOtShifts)
+    ? String(totalOtShifts)
+    : totalOtShifts.toFixed(1);
   const workerInitial = worker.name ? worker.name.trim().charAt(0).toUpperCase() : "W";
   const phoneDigits = worker.phone ? worker.phone.replace(/[^0-9+]/g, "") : "";
 
@@ -392,8 +402,13 @@ export function LabourDetailClient({
             <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider block">
               Attendance
             </span>
-            <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 font-mono transition-colors">
-              {attendanceDaysCount} <span className="text-xs text-slate-500 dark:text-slate-400 font-normal">Days Worked</span>
+            <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 font-mono transition-colors flex items-baseline gap-1.5 flex-wrap">
+              <span>{formattedTotalWork} <span className="text-xs text-slate-500 dark:text-slate-400 font-normal">Shifts</span></span>
+              {totalOtShifts > 0 && (
+                <span className="text-xs font-bold text-purple-600 dark:text-purple-400">
+                  +{formattedTotalOt} OT
+                </span>
+              )}
             </div>
           </button>
 
@@ -761,7 +776,7 @@ export function LabourDetailClient({
                 <span className="text-slate-400 block text-[10px] uppercase font-bold">
                   Total Days Worked
                 </span>
-                <span className="font-mono text-slate-200">{attendanceDaysCount} Days</span>
+                <span className="font-mono text-slate-200">{formattedTotalWork} Shifts</span>
               </div>
               <div>
                 <span className="text-slate-400 block text-[10px] uppercase font-bold">

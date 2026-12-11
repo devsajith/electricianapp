@@ -171,10 +171,11 @@ export function ProjectWorkTable({
             </div>
 
             <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-500/30 shadow-xs">
-              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">Overtime (OT)</span>
-              <span className="text-lg font-black text-purple-600 dark:text-purple-400 font-mono">
-                +{totalOtHours.toFixed(1)} <span className="text-xs font-semibold text-slate-500">hrs</span>
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">Extra (OT)</span>
+              <span className="text-lg font-black text-purple-600 dark:text-purple-400 font-mono block">
+                +{totalOtHours.toFixed(1)} <span className="text-xs font-semibold text-slate-500">Shifts</span>
               </span>
+              <span className="text-[9px] text-slate-400 font-medium">2 Half Days = 1 Shift</span>
             </div>
 
             <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-500/30 shadow-xs">
@@ -278,7 +279,9 @@ export function ProjectWorkTable({
                   {/* Overtime (OT) */}
                   <td className="py-3 px-3 text-center font-mono">
                     {day.ot > 0 ? (
-                      <span className="font-bold text-purple-700 dark:text-purple-400">+{day.ot.toFixed(1)} hrs</span>
+                      <span className="font-bold text-purple-700 dark:text-purple-400">
+                        +{day.ot.toFixed(1)} {day.ot <= 1 ? "Shift" : "Shifts"}
+                      </span>
                     ) : (
                       <span className="text-slate-400 dark:text-slate-600">—</span>
                     )}
@@ -309,7 +312,7 @@ export function ProjectWorkTable({
                 {totalShifts.toFixed(1)} Shifts
               </td>
               <td className="py-3 px-3 text-center text-purple-700 dark:text-purple-400 font-black text-sm">
-                +{totalOtHours.toFixed(1)} hrs
+                +{totalOtHours.toFixed(1)} Shifts
               </td>
             </tr>
           </tfoot>

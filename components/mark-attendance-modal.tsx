@@ -43,8 +43,6 @@ interface MarkAttendanceModalProps {
   }) => Promise<void>;
 }
 
-const QUICK_OT_HOURS = ["1", "1.5", "2", "3", "4", "5", "6"];
-
 export function MarkAttendanceModal({
   isOpen,
   onClose,
@@ -67,7 +65,7 @@ export function MarkAttendanceModal({
   const [date, setDate] = useState<string>(initialDate || todayStr);
   const [projectId, setProjectId] = useState<string>("");
   const [customSiteName, setCustomSiteName] = useState<string>("");
-  const [otHours, setOtHours] = useState<string>("2");
+  const [otTach, setOtTach] = useState<"0.5" | "1">("0.5");
   const [includeFullShift, setIncludeFullShift] = useState<boolean>(true);
   const [amount, setAmount] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
@@ -160,7 +158,9 @@ export function MarkAttendanceModal({
       }
 
       if (Number(existing.ot) > 0) {
-        setOtHours(String(existing.ot));
+        setOtTach(Number(existing.ot) >= 1 ? "1" : "0.5");
+      } else {
+        setOtTach("0.5");
       }
       setIncludeFullShift(existing.tach === "1" || Number(existing.tach) >= 1);
       const paid = Number(existing.amount_paid ?? existing.amount) || 0;
@@ -176,11 +176,11 @@ export function MarkAttendanceModal({
       if (hasFullDayAlready) {
         setAttendanceType("overtime");
         setIncludeFullShift(false); // OT only at the second site!
-        setOtHours("2");
+        setOtTach("0.5");
       } else {
         setAttendanceType("full_day");
         setIncludeFullShift(true);
-        setOtHours("2");
+        setOtTach("0.5");
       }
 
       if (projects && projects.length > 0) {
@@ -203,11 +203,6 @@ export function MarkAttendanceModal({
 
     if (!date) {
       setErrorMsg("Please select a date for attendance.");
-      return;
-    }
-
-    if (attendanceType === "overtime" && (!otHours || Number(otHours) <= 0)) {
-      setErrorMsg("Please specify overtime hours worked.");
       return;
     }
 
@@ -247,7 +242,7 @@ export function MarkAttendanceModal({
         otValue = "0";
       } else if (attendanceType === "overtime") {
         tachValue = includeFullShift ? "1" : "0";
-        otValue = String(otHours);
+        otValue = otTach;
       } else if (attendanceType === "absent") {
         tachValue = "0";
         otValue = "0";
@@ -333,7 +328,11 @@ export function MarkAttendanceModal({
                 {existingDayEntries.map((e, idx) => (
                   <span key={e.id} className="font-medium text-emerald-300">
                     {idx > 0 ? " • " : ""}
-                    {e.project_name || "Site"} ({e.attendance_status === "overtime" ? `+${e.ot}h OT` : `${e.tach || 1} Shift`})
+                    {e.project_name || "Site"} (
+                    {e.attendance_status === "overtime"
+                      ? `+${Number(e.ot) === 0.5 ? "Half Day" : Number(e.ot) === 1 ? "Full Day" : `${e.ot} Day`} OT`
+                      : `${e.tach || 1} Shift`}
+                    )
                   </span>
                 ))}
               </p>
@@ -444,7 +443,7 @@ export function MarkAttendanceModal({
                 </div>
                 <div>
                   <div className="font-bold text-sm text-white">Over Time</div>
-                  <div className="text-[11px] text-slate-400">Extra Work Hours</div>
+                  <div className="text-[11px] text-slate-400">Half / Full Day OT</div>
                 </div>
               </button>
 
@@ -477,49 +476,52 @@ export function MarkAttendanceModal({
             </div>
           </div>
 
-          {/* 3. Dynamic Overtime Hours Sub-Section (When Over Time is Selected) */}
+          {/* 3. Dynamic Overtime Sub-Section (When Over Time is Selected) */}
           {attendanceType === "overtime" && (
             <div className="p-3.5 rounded-2xl bg-purple-500/10 border border-purple-500/30 space-y-3 animate-in fade-in duration-150">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-purple-300 flex items-center gap-1.5">
                   <Clock className="w-4 h-4" />
-                  <span>Overtime Hours Worked</span>
+                  <span>Overtime Duration</span>
                 </span>
                 <span className="text-xs font-bold font-mono text-purple-200">
-                  {otHours || "0"} Hours
+                  {otTach === "0.5" ? "Half Day (0.5)" : "Full Day (1.0)"}
                 </span>
               </div>
 
-              {/* Quick Hours Pills */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {QUICK_OT_HOURS.map((h) => (
-                  <button
-                    key={h}
-                    type="button"
-                    onClick={() => setOtHours(h)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
-                      otHours === h
-                        ? "bg-purple-600 text-white border-purple-500 shadow-sm"
-                        : "bg-[#1c1d26] text-slate-300 border-[#2f3142] hover:text-white"
-                    }`}
-                  >
-                    {h} hrs
-                  </button>
-                ))}
-              </div>
+              {/* Half Day / Full Day Selector ONLY */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setOtTach("0.5")}
+                  className={`p-3 rounded-xl text-left transition-all border flex items-center justify-between ${
+                    otTach === "0.5"
+                      ? "bg-purple-600/25 text-white border-purple-400 shadow-sm ring-2 ring-purple-500/40"
+                      : "bg-[#1c1d26] text-slate-300 border-[#2f3142] hover:border-purple-500/40 hover:text-white"
+                  }`}
+                >
+                  <div>
+                    <div className="text-xs font-bold">Half Day</div>
+                    <div className="text-[10px] text-purple-200/80 font-mono">0.5 Extra Day</div>
+                  </div>
+                  {otTach === "0.5" && <CheckCircle2 className="w-4 h-4 text-purple-300 shrink-0" />}
+                </button>
 
-              {/* Custom Hours Input */}
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max="24"
-                  placeholder="Custom OT hours"
-                  value={otHours}
-                  onChange={(e) => setOtHours(e.target.value)}
-                  className="flex-1 px-3 py-2 bg-[#121317] border border-purple-500/40 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
-                />
+                <button
+                  type="button"
+                  onClick={() => setOtTach("1")}
+                  className={`p-3 rounded-xl text-left transition-all border flex items-center justify-between ${
+                    otTach === "1"
+                      ? "bg-purple-600/25 text-white border-purple-400 shadow-sm ring-2 ring-purple-500/40"
+                      : "bg-[#1c1d26] text-slate-300 border-[#2f3142] hover:border-purple-500/40 hover:text-white"
+                  }`}
+                >
+                  <div>
+                    <div className="text-xs font-bold">Full Day</div>
+                    <div className="text-[10px] text-purple-200/80 font-mono">1.0 Extra Day</div>
+                  </div>
+                  {otTach === "1" && <CheckCircle2 className="w-4 h-4 text-purple-300 shrink-0" />}
+                </button>
               </div>
 
               {/* Full Day + OT Switch */}
@@ -532,7 +534,7 @@ export function MarkAttendanceModal({
                 />
                 <span className={includeFullShift ? "text-slate-200 font-medium" : "text-amber-300 font-semibold"}>
                   {includeFullShift
-                    ? "Full Day Shift (1 Day) + Overtime hours"
+                    ? "Includes regular Full Day Shift (1 Day) + Overtime"
                     : "Overtime Only (0 regular shift — for extra OT at another site)"}
                 </span>
               </label>
@@ -650,7 +652,7 @@ export function MarkAttendanceModal({
               ) : attendanceType === "overtime" ? (
                 <>
                   <Zap className="w-4 h-4" />
-                  <span>Record Overtime ({otHours}h)</span>
+                  <span>Record Overtime ({otTach === "0.5" ? "Half Day" : "Full Day"})</span>
                 </>
               ) : attendanceType === "half_day" ? (
                 <>
