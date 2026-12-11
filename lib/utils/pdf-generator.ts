@@ -483,7 +483,7 @@ export function generateDailyWorkSummaryPdf({
     { label: "WORK DAYS", val: `${totalWorkDays} Days` },
     { label: "DEPLOYMENTS", val: `${totalDeployments}` },
     { label: "TOTAL SHIFTS", val: `${totalShifts.toFixed(1)} Shifts` },
-    { label: "OVERTIME", val: `+${totalOtHours.toFixed(1)} hrs` },
+    { label: "EXTRA (OT)", val: `+${totalOtHours.toFixed(1)} Shifts` },
   ];
 
   metrics.forEach((m, idx) => {
@@ -508,7 +508,7 @@ export function generateDailyWorkSummaryPdf({
       d.workerNames.length > 0 ? ` (${d.workerNames.join(", ")})` : ""
     }`,
     `${d.shifts.toFixed(1)}`,
-    d.ot > 0 ? `+${d.ot.toFixed(1)}h` : "—",
+    d.ot > 0 ? `+${d.ot.toFixed(1)} ${d.ot <= 1 ? "Shift" : "Shifts"}` : "—",
   ]);
 
   autoTable(doc, {
@@ -549,7 +549,7 @@ export function generateDailyWorkSummaryPdf({
         "—",
         `${totalDeployments} Total Deployments`,
         `${totalShifts.toFixed(1)} Shifts`,
-        `+${totalOtHours.toFixed(1)} hrs`,
+        `+${totalOtHours.toFixed(1)} Shifts`,
       ],
     ],
     footStyles: {
